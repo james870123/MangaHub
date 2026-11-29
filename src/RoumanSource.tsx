@@ -193,7 +193,16 @@ export default function RoumanSource({ onRead, active, nhHistory, onOpenNh, page
     return () => window.removeEventListener('mangahub-rouman-favorites-updated', update);
   }, []);
   useEffect(() => { localStorage.setItem(favKey, JSON.stringify(favorites)); }, [favorites]);
-  useEffect(() => { localStorage.setItem(recentKey, JSON.stringify(recent.map(r => ({ ...r, pageUrls: [] })))); }, [recent]);
+  // The App owns chapter visit writes; keep this hidden/mounted source page in sync.
+  // Do not re-save an old snapshot when it becomes visible again.
+  useEffect(() => {
+    const sync = (event:Event) => {
+      const entries=(event as CustomEvent<RoumanChapter[]>).detail;
+      if(Array.isArray(entries)) setRecent(entries);
+    };
+    window.addEventListener('mangahub-rouman-recent-updated',sync);
+    return () => window.removeEventListener('mangahub-rouman-recent-updated',sync);
+  },[]);
   useEffect(() => { localStorage.setItem('mh-v05-show-covers', JSON.stringify(showCovers)); }, [showCovers]);
   useEffect(() => { localStorage.setItem(preferenceKey + '-order', JSON.stringify(order)); }, [order]);
   useEffect(() => { localStorage.setItem(preferenceKey + '-chapters-desc', JSON.stringify(chaptersDescending)); }, [chaptersDescending]);
@@ -243,7 +252,6 @@ export default function RoumanSource({ onRead, active, nhHistory, onOpenNh, page
     try {
       const data = await invoke<RoumanChapter>('inspect_rouman_chapter', { url: url.trim() });
       setChapter(data); setInput(data.url);
-      setRecent(prev => [{ ...data, pageUrls: [], visitedAt: Date.now() }, ...prev.filter(r => r.url !== data.url)].slice(0, 30));
       return data;
     } catch (e) { setError(String(e)); return null; }
     finally { setBusy(false); }

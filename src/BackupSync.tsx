@@ -62,6 +62,11 @@ function safeGroupValue(group:Group,value:unknown):unknown {
   const result:Record<string,unknown>=Object.create(null) as Record<string,unknown>;
   for(const [id,rec] of Object.entries(value).slice(0,10000)){
     if(id==='__proto__'||id==='constructor'||id==='prototype'||id.length>180)continue;
+    // Reader history is a map of zero-based page indexes, NOT object records.
+    if(group.key==='mh-v03-reading-progress'){
+      if(validNumber(rec)&&Number.isInteger(rec)&&rec<=100000)result[id]=rec;
+      continue;
+    }
     if(!isRecord(rec))continue;
     if(group.key==='mangahub-rouman-page-progress-v062'){
       if(!validNumber(rec.page)||!validNumber(rec.total))continue;
@@ -95,6 +100,11 @@ function mergeGroup(group:Group,localValue:unknown,incomingValue:unknown):unknow
   const merged:Record<string,unknown>={...(isRecord(localValue)?localValue:{})};
   for(const [id,item] of Object.entries(incoming as Record<string,unknown>)){
     const old=merged[id];
+    // This legacy map has no timestamps; never overwrite a valid local value.
+    if(group.key==='mh-v03-reading-progress'){
+      if(!validNumber(old))merged[id]=item;
+      continue;
+    }
     const timeField=group.key==='mangahub-rouman-chapter-updates-v066'?'checkedAt':'updatedAt';
     const stamp=(v:unknown)=>isRecord(v)&&validNumber(v[timeField])?v[timeField] as number:0;
     if(!old||stamp(item)>stamp(old)){

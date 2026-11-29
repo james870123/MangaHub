@@ -162,13 +162,24 @@ export default function UnifiedShelf({ nhFavorites, nhHistory, roumanPages, onOp
       key:'rouman:'+f.id,source:'rouman',id:f.id,title:f.title,cover:coverOverrides['rouman:'+f.id]??f.coverUrl,saved:true,time:0,
       description:'已收藏',updates:updates[f.id]?.unseen??0,open:()=>onShowRouman(f.id),remove:()=>onRemoveRouman(f.id)
     });
-    for(const r of roumanHistory){const key='rouman:'+r.bookId;const old=map.get(key);
+    // A book can have several recently read chapters. Select the newest one
+    // instead of allowing a later (older) iteration to overwrite it.
+    const latestByBook=new Map<string,{chapter:RoumanChapter;time:number}>();
+    for(const chapter of roumanHistory){
+      const rec=roumanPages[`${chapter.bookId}:${chapter.chapterId||chapter.chapterIndex}`];
+      const time=Math.max(chapter.visitedAt||0,rec?.updatedAt||0);
+      const current=latestByBook.get(chapter.bookId);
+      if(!current||time>current.time)latestByBook.set(chapter.bookId,{chapter,time});
+    }
+    for(const {chapter:r,time} of latestByBook.values()){
+      const key='rouman:'+r.bookId;const old=map.get(key);
       const record=roumanPages[`${r.bookId}:${r.chapterId||r.chapterIndex}`];
       map.set(key,{key,source:'rouman',id:r.bookId,title:r.bookTitle||old?.title||r.bookId,cover:coverOverrides[key]??old?.cover??null,
-        saved:!!old?.saved,time:Math.max(r.visitedAt||0,record?.updatedAt||0),
+        saved:!!old?.saved,time,
         description:`${r.chapterTitle}${record?` · 第 ${record.page} / ${record.total} 頁`:''}`,updates:updates[r.bookId]?.unseen??0,
         open:()=>onOpenRouman(r.url),remove:()=>onRemoveRouman(r.bookId)
-      });}
+      });
+    }
     const needle=search.trim().toLocaleLowerCase();
     return [...map.values()].filter(x=>(source==='all'||x.source===source) &&
       (kind==='all'||(kind==='saved'?x.saved:x.time>0)) && (!onlyUpdates||x.updates>0) && x.title.toLocaleLowerCase().includes(needle))

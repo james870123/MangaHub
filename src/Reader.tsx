@@ -283,11 +283,12 @@ export default function Reader({ initialUrls, initialPage, progressKey, onProgre
       localStorage.setItem(STORAGE_PROGRESS, JSON.stringify(data));
     } catch { /* private mode or storage disabled */ }
   }, [sessionKey, sources.length, mode, page, scrollPage]);
-  // Restore the vertical reader to the previously seen image. The index is 0-based
-  // internally; it is 1-based everywhere in history and callbacks.
+  // Restore the visible vertical image after opening or changing reading mode.
+  // Use current scrollPage; using the original resumePage when switching modes
+  // incorrectly jumps back to the page where this Reader first opened.
   useEffect(() => {
-    if (!sources.length || mode !== 'vertical' || (resumePage ?? 1) <= 1) return;
-    const targetPage = Math.min(Math.max(1, resumePage ?? 1), sources.length);
+    if (!sources.length || mode !== 'vertical') return;
+    const targetPage = Math.min(Math.max(1, scrollPage + 1), sources.length);
     restoring.current = true;
     let frame = window.requestAnimationFrame(() => {
       frame = window.requestAnimationFrame(() => {
@@ -388,6 +389,12 @@ export default function Reader({ initialUrls, initialPage, progressKey, onProgre
   const onProgressRef = useRef(onProgress);
   useEffect(() => { onProgressRef.current = onProgress; }, [onProgress]);
   const currentProgress = mode === 'vertical' ? scrollPage + 1 : page + 1;
+  const changeReadingMode = (next:ReadingMode) => {
+    if(next===mode)return;
+    if(next==='vertical')setScrollPage(page);
+    else if(mode==='vertical')setPage(scrollPage);
+    setMode(next);
+  };
   useEffect(() => { if (sources.length) onProgressRef.current?.(currentProgress); }, [sources.length, currentProgress]);
   const addLocalFiles = (files: FileList | null) => {
     if (!files) return;
@@ -488,9 +495,9 @@ export default function Reader({ initialUrls, initialPage, progressKey, onProgre
     <div className="readerTools mh-reader-tools">
       <span>{sources.length} 張圖片 · {sources.length ? `第 ${mode === 'vertical' ? scrollPage + 1 : current + 1} 頁` : '尚未載入'}</span>
       <div className="mh-tool-buttons">
-        <button className={mode === 'vertical' ? 'toggle on' : 'toggle'} onClick={() => setMode('vertical')}>長條捲動</button>
-        <button className={mode === 'ltr' ? 'toggle on' : 'toggle'} onClick={() => setMode('ltr')}>左至右</button>
-        <button className={mode === 'rtl' ? 'toggle on' : 'toggle'} onClick={() => setMode('rtl')}>右至左</button>
+        <button className={mode === 'vertical' ? 'toggle on' : 'toggle'} onClick={() => changeReadingMode('vertical')}>長條捲動</button>
+        <button className={mode === 'ltr' ? 'toggle on' : 'toggle'} onClick={() => changeReadingMode('ltr')}>左至右</button>
+        <button className={mode === 'rtl' ? 'toggle on' : 'toggle'} onClick={() => changeReadingMode('rtl')}>右至左</button>
       </div>
     </div>
     {sources.length > 0 && <div className="mh-reader-focus-toggle"><button className="toggle" onClick={toggleFocus} aria-pressed={focusMode}>{focusMode ? '顯示閱讀設定' : '專注閱讀（收合設定）'}</button></div>}

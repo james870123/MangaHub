@@ -50,7 +50,21 @@ function App(){
     }
     setReaderOrigin(origin);setReaderUrls(urls);setReaderSession(v=>v+1);setTab('reader');window.scrollTo(0,0);
   }
+  // A single central write path for all Rouman5 chapter entry points:
+  // catalog, library, and Reader's adjacent-chapter navigation.
+  function rememberRoumanChapter(c:RoumanChapter){
+    const key='mangahub-rouman-recent-v058';
+    try{
+      const raw:unknown=JSON.parse(localStorage.getItem(key)||'[]');
+      const previous=Array.isArray(raw)?raw as RoumanChapter[]:[];
+      const identity=(x:RoumanChapter)=>`${x.bookId}:${x.chapterId||x.chapterIndex}`;
+      const next=[{...c,pageUrls:[],visitedAt:Date.now()},...previous.filter(x=>identity(x)!==identity(c))].slice(0,30);
+      localStorage.setItem(key,JSON.stringify(next));
+      window.dispatchEvent(new CustomEvent('mangahub-rouman-recent-updated',{detail:next}));
+    }catch(e){console.warn('Failed to persist Rouman5 recently read chapter',e);}
+  }
   function readRoumanChapter(c:RoumanChapter,origin:'rouman'|'library'='rouman',preserveOrigin=false){
+    rememberRoumanChapter(c);
     setCurrentGallery(null);setRoumanReading(c);readImages(c.pageUrls,origin,preserveOrigin);
   }
   async function navigateRoumanChapter(direction:-1|1){
@@ -170,7 +184,7 @@ function App(){
       {tab==='library'&&<><BackupSync onImported={applyBackupImport}/><UnifiedShelf key={shelfRevision} nhFavorites={nhFavorites} nhHistory={nhHistory} roumanPages={roumanPages} onOpenNh={id=>void openNhId(id,'library')} onOpenRouman={url=>void openRoumanUrl(url)} onShowRouman={openRoumanBook} onRemoveNh={id=>setNhFavorites(p=>p.filter(x=>x.id!==id))} onRemoveRouman={removeRoumanFavorite}/></>}
       {tab==='diagnostics'&&<Diagnostics/>}
       {tab==='account'&&<NhAccount onSyncFavorites={syncOfficialFavorites} onRemoteFavorite={handleRemoteFavorite} onOpenGallery={id=>void openNhId(id,'account')} onBlacklistUpdated={setBlockedTags} selectedGalleryId={accountGalleryId}/>}
-      {tab==='reader'&&<Reader key={readerSession} initialUrls={readerUrls} initialPage={roumanReading?roumanPages[roumanPageKey(roumanReading)]?.page??1:undefined} progressKey={roumanReading?`rouman:${roumanPageKey(roumanReading)}`:undefined} onProgress={currentGallery?recordNhProgress:roumanReading?recordRoumanProgress:undefined} galleryTitle={currentGallery?.title??(roumanReading?`${roumanReading.bookTitle} · ${roumanReading.chapterTitle}`:undefined)} onBack={readerOrigin?returnFromReader:undefined} backLabel="返回上一頁" chapterNavigation={roumanReading&&roumanReading.chapterCount>0?{index:roumanReading.chapterIndex,count:roumanReading.chapterCount,onNavigate:navigateRoumanChapter}:undefined}/>}
+      {tab==='reader'&&<Reader key={readerSession} initialUrls={readerUrls} initialPage={roumanReading?roumanPages[roumanPageKey(roumanReading)]?.page??1:currentGallery?nhHistory.find(r=>r.id===currentGallery.id)?.page??1:undefined} progressKey={roumanReading?`rouman:${roumanPageKey(roumanReading)}`:currentGallery?`nh:${currentGallery.id}`:undefined} onProgress={currentGallery?recordNhProgress:roumanReading?recordRoumanProgress:undefined} galleryTitle={currentGallery?.title??(roumanReading?`${roumanReading.bookTitle} · ${roumanReading.chapterTitle}`:undefined)} onBack={readerOrigin?returnFromReader:undefined} backLabel="返回上一頁" chapterNavigation={roumanReading&&roumanReading.chapterCount>0?{index:roumanReading.chapterIndex,count:roumanReading.chapterCount,onNavigate:navigateRoumanChapter}:undefined}/>}
     </main>
   </div>;
 }
