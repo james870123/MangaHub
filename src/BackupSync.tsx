@@ -28,7 +28,7 @@ const groups:Group[] = [
   {key:keys[7],label:'本機黑名單標籤',kind:'strings'},
 ];
 const isRecord = (v:unknown):v is Record<string,unknown> => Boolean(v) && typeof v==='object' && !Array.isArray(v);
-const validNumber = (v:unknown) => typeof v==='number' && Number.isFinite(v) && v>=0;
+const validNumber = (v:unknown): v is number => typeof v==='number' && Number.isFinite(v) && v>=0;
 const toTime = (v:unknown):number => isRecord(v) ? (validNumber(v.updatedAt)?v.updatedAt as number:validNumber(v.visitedAt)?v.visitedAt as number:0) : 0;
 function readLocal(key:BackupKey):unknown {
   try { const text=localStorage.getItem(key);return text===null?undefined:JSON.parse(text) as unknown; }
