@@ -30,6 +30,17 @@ const sorting: { value: Sort; label: string }[] = [
   { value: 'popular-month', label: '本月熱門' },
 ];
 const infoForRecord = (r: ReadingRecord): CatalogItem => ({ id: r.id, title: r.title, coverUrl: r.coverUrl, pageCount: r.total, tags: [] });
+// A gallery number is an exact ID, not a full-text search term. Only accept
+// plain numeric IDs or links on the known nhentai.net /g/ path.
+function directNhGalleryId(query: string): number | null {
+  const trimmed = query.trim();
+  const match = /^(?:#)?([0-9]{1,12})$/.exec(trimmed)
+    ?? /^(?:https:\/\/)?(?:www\.)?nhentai\.net\/g\/([0-9]{1,12})\/?(?:[?#].*)?$/.exec(trimmed);
+  if (!match) return null;
+  const id = Number(match[1]);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
 type CategoryKind = 'language' | 'category' | 'artist' | 'group' | 'character' | 'parody' | 'tag';
 type CategoryFilter = { kind: CategoryKind; value: string };
 type DirectoryTag = { id: number | null; name: string; count: number | null; type: string };
@@ -287,6 +298,7 @@ export default function NhCatalog(props: Props) {
   // catalog, or today's popular public catalog, without making an invalid
   // /api/v2/search request with an empty query.
   const searchHasQuery = submitted.trim().length > 0;
+  const directId = mode === 'search' ? directNhGalleryId(submitted) : null;
   const browseMode: 'latest' | 'popular' | 'search' = mode === 'categories' ? 'search' : mode === 'search' && !searchHasQuery
     ? (sort === 'popular-today' ? 'popular' : 'latest')
     : mode === 'popular' ? 'popular' : mode === 'search' ? 'search' : 'latest';
@@ -300,12 +312,29 @@ export default function NhCatalog(props: Props) {
     setLoading(true);
     setError('');
     setResult(null);
+    // Fetch an exact Gallery ID directly: the keyword search endpoint does not
+    // promise to index gallery numbers, even when a work is on the home page.
+    if (directId !== null) {
+      void invoke<GalleryDetail>('fetch_nh_gallery', { input: String(directId) })
+        .then(gallery => {
+          if (cancelled) return;
+          setResult({
+            items: [{ id: gallery.id, title: gallery.title,
+              coverUrl: gallery.coverUrl ?? null,
+              pageCount: gallery.pageUrls.length, tags: gallery.tags ?? [] }],
+            page: 1, totalPages: 1, hasNext: false,
+          });
+        })
+        .catch(err => { if (!cancelled) setError(`Gallery #${directId} 無法取得：${String(err)}`); })
+        .finally(() => { if (!cancelled) setLoading(false); });
+      return () => { cancelled = true; };
+    }
     void invoke<CatalogPage>('browse_nh_catalog', { mode: browseMode, query: mode === 'categories' ? categoryQuery : submitted, sort, page })
       .then(value => { if (!cancelled) setResult(value); })
       .catch(err => { if (!cancelled) setError(String(err)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [adultConfirmed, mode, browseMode, submitted, sort, page, refresh, categoryQuery, categoryHasQuery]);
+  }, [adultConfirmed, mode, browseMode, submitted, sort, page, refresh, categoryQuery, categoryHasQuery, directId]);
 
   const changeMode = (next: Mode) => {
     setMode(next);
@@ -392,9 +421,10 @@ export default function NhCatalog(props: Props) {
       {(mode === 'latest' || mode === 'popular' || mode === 'search') && <button className="secondaryButton" disabled={loading} onClick={() => setRefresh(n => n + 1)}><RefreshCw size={17}/> 重新整理</button>}
     </div>
     {mode === 'search' && <form className="urlbox" onSubmit={e => { e.preventDefault(); setPage(1); setSubmitted(searchText.trim()); }}>
-      <Search size={18}/><input aria-label="搜尋標題或標籤" placeholder="搜尋標題、作者或標籤（可留空瀏覽最新）" value={searchText} onChange={e => setSearchText(e.target.value)}/>
+      <Search size={18}/><input aria-label="搜尋標題或標籤" placeholder="搜尋 Gallery ID、作品名稱、作者或標籤" value={searchText} onChange={e => setSearchText(e.target.value)}/>
       <button disabled={loading}>{searchText.trim() ? '搜尋' : '顯示最新'}</button>
     </form>}
+    {mode === 'search' && directId !== null && <p className="detailNote">以 Gallery ID #{directId} 精確查詢（不是關鍵字搜尋）。</p>}
     {mode === 'search' && <div className="catalogQueryTools">
       <label>進階條件 <select value={searchKind} onChange={e => setSearchKind(e.target.value)}>
         <option value="">不使用</option><option value="artist">作者</option><option value="language">語言</option><option value="tag">標籤</option><option value="character">角色</option><option value="parody">作品來源</option><option value="group">社團</option>
@@ -453,7 +483,7 @@ export default function NhCatalog(props: Props) {
       </button>
       <button className="catalogHeart" aria-label={favorites.some(f => f.id === item.id) ? '取消收藏' : '收藏'} onClick={() => onToggleFavorite(item)}><Heart size={18} fill={favorites.some(f => f.id === item.id) ? 'currentColor' : 'none'}/></button>
     </article>)}</div>
-    {(mode === 'latest' || mode === 'categories' || (mode === 'search' && browseMode !== 'popular')) && result && <div className="catalogPager">
+    {(mode === 'latest' || mode === 'categories' || (mode === 'search' && browseMode !== 'popular' && directId === null)) && result && <div className="catalogPager">
       <button disabled={page <= 1 || loading} onClick={() => setPage(n => Math.max(1, n - 1))}><ChevronLeft size={18}/> 上一頁</button>
       <span>第 {page} 頁{result.totalPages ? ` / ${result.totalPages} 頁` : ''}</span>
       <form className="catalogPageJump" onSubmit={e => { e.preventDefault(); const n=Number(jumpPage); if(Number.isInteger(n) && n>=1 && n<=Math.min(result.totalPages ?? 1000,1000)) setPage(n); }}>
